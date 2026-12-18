@@ -59,10 +59,12 @@ Each example below was run end-to-end against live Monid endpoints and OpenUI Ga
 ## Quick Start
 
 ```bash
+git clone https://github.com/KAMEVETRICS/morph.git
+cd morph
 npm install
 cp .env.example .env
 # Add THESYS_API_KEY and MONID_API_KEY to .env
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3000](http://localhost:3000), or try the deployed app directly at [https://morph-lovat-three.vercel.app/](https://morph-lovat-three.vercel.app/).
