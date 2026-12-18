@@ -1,8 +1,8 @@
-# morph. — Video-to-Workspace Studio
+# morph.  Video to Workspace Studio
 
 **Built for Burn The Chat · OpenUI Buildathon (Track 2: Application + Best Use of Monid)**
 
-Paste any YouTube or TikTok URL—or type any topic. **Monid** extracts the video metadata, timestamped transcript, top viewer comments (mining fixes, warnings, and errata), and live Reddit cross-checks. **OpenUI** streams a bespoke, directly manipulable web application tailored to that exact video instead of a wall of text.
+Paste any YouTube or TikTok URL or type any topic. **Monid** extracts the video metadata, timestamped transcript, top viewer comments (mining fixes, warnings, and errata), and live Reddit cross-checks. **OpenUI** streams a bespoke, directly manipulable web application tailored to that exact video instead of a wall of text.
 
 ## Highlights
 - **Zero chat bubbles:** Every video morphs into the right working interface:
