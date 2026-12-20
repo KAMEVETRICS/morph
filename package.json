@@ -12,7 +12,8 @@
     "start": "next start",
     "deploy": "openui deploy",
     "lint": "eslint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/morph.test.ts"
   },
   "dependencies": {
     "@langchain/core": "^1.2.5",

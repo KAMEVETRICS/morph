@@ -93,6 +93,8 @@ body {
   --mono: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
 
   min-height: 100vh;
+  max-width: 100vw;
+  overflow-x: clip;
   color: var(--ink);
   background-color: var(--bg);
   background-image:
@@ -357,12 +359,16 @@ body {
 }
 
 .morph-hero-submit {
-  width: 40px;
   height: 36px;
+  padding: 0 13px;
+  gap: 7px;
   flex-shrink: 0;
   border-radius: 1px;
   background: var(--ink);
   color: var(--ink-inv);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1084,7 +1090,10 @@ body {
   background: var(--surface);
   border-radius: 2px;
   padding: 26px;
+  padding-bottom: 36px;
   min-height: 460px;
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 .morph-stage-loading {
@@ -1156,7 +1165,7 @@ body {
 .morph-refine-outer {
   position: sticky;
   bottom: 14px;
-  margin-right: 58px;
+  z-index: 20;
   padding: 6px;
   border: 1px solid var(--border);
   background: var(--surface-glass);
@@ -1922,7 +1931,354 @@ body {
   animation: morph-spin 0.9s linear infinite;
 }
 
+/* Settings Popover */
+.morph-settings-wrap {
+  position: relative;
+}
+
+.morph-settings-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 50;
+  width: 264px;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.morph-settings-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--faint);
+}
+
+.morph-settings-hint {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+/* Prebuilt badge & mini interactive demo preview */
+.morph-demo-tag {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  padding: 1px 5px;
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+  background: var(--surface-soft);
+}
+
+.morph-mini-preview {
+  margin-top: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.morph-mini-preview-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+.morph-mini-preview-val {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.morph-mini-preview-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.morph-mini-pills {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.morph-mini-pill {
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 2px 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.morph-mini-pill.is-active {
+  background: var(--ink);
+  color: var(--ink-inv);
+  border-color: var(--ink);
+}
+
+.morph-mini-range {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+
+/* Source evidence chips, alternative video picker & external thumbnail */
+.morph-evidence-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.morph-evidence-chip {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+
+.morph-evidence-chip.is-warn {
+  border-color: #d97706;
+  color: #b45309;
+}
+
+.morph-root[data-theme="dark"] .morph-evidence-chip.is-warn {
+  color: #fbbf24;
+}
+
+.morph-video-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.morph-video-thumb-bg {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--border);
+  background-size: cover;
+  background-position: center;
+  background-color: #09090b;
+  overflow: hidden;
+}
+
+.morph-alt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.morph-alt-item {
+  text-align: left;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: border-color 0.14s ease;
+}
+
+.morph-alt-item:hover,
+.morph-alt-item.is-current {
+  border-color: var(--ink);
+  background: var(--surface);
+}
+
+.morph-alt-title {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.morph-alt-meta {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+/* Unified progress & error banners with Cancel / Retry / Undo */
+.morph-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border: 1px solid var(--ink);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.morph-status-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.morph-status-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.morph-error-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border: 1px solid var(--fail);
+  background: var(--surface);
+  color: var(--fail);
+  font-size: 13px;
+}
+
+.morph-toolbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Archive Rename & Version controls */
+.morph-history-card {
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.14s ease;
+}
+
+.morph-history-card:hover,
+.morph-history-card.is-current {
+  border-color: var(--ink);
+  background: var(--surface);
+}
+
+.morph-history-open {
+  text-align: left;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.morph-history-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+
+.morph-rename-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.morph-rename-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--ink);
+  background: var(--surface);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.morph-drawer-save-ver {
+  display: flex;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Custom component additions */
+.mc-banner-source {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--faint);
+  padding-top: 2px;
+}
+
+.mc-step-live-timer {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border: 1px solid currentColor;
+}
+
+.mc-compare-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mc-provenance-pill {
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 1px 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.mc-compare-basis {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--faint);
+  line-height: 1.4;
+}
+
+/* Mobile compact summary & collapsible sources */
+.morph-mobile-sources-toggle {
+  display: none;
+}
+
+.morph-sources-body.is-collapsed-mobile {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 @media (max-width: 980px) {
+  .morph-topbar {
+    padding: 0 12px;
+    gap: 6px;
+  }
+  .morph-topbar-left,
+  .morph-topbar-right {
+    gap: 6px;
+  }
   .morph-demos-grid {
     grid-template-columns: 1fr;
   }
@@ -1934,13 +2290,73 @@ body {
     border-bottom: 0;
   }
   .morph-stage {
-    grid-template-columns: minmax(0, 1fr) !important;
+    padding: 12px 12px 92px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
   }
   .morph-resizer {
     display: none;
   }
   .morph-rail {
     position: static;
+    display: contents;
+  }
+  .morph-video-panel {
+    order: 1;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .morph-canvas-col {
+    order: 2;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .morph-sources-panel {
+    order: 3;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .morph-canvas-toolbar,
+  .morph-refine-outer,
+  .morph-refine-inner {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .morph-variant-tabs {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 3px;
+  }
+  .morph-variant-tab {
+    font-size: 11.5px;
+    padding: 4px 8px;
+  }
+  .morph-mobile-sources-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 4px 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-soft);
+  }
+  .morph-sources-body.is-collapsed-mobile {
+    display: none;
+  }
+  .morph-workspace-surface {
+    padding: 16px;
+    padding-bottom: 84px;
+    min-height: 320px;
   }
   .morph-topbar-sub,
   .morph-divider-v,
@@ -1954,6 +2370,21 @@ body {
     gap: 4px;
   }
   .morph-refine-outer {
+    position: sticky;
+    bottom: 8px;
     margin-right: 0;
+  }
+}
+
+@media (max-width: 420px) {
+  .morph-input-outer {
+    padding: 6px;
+  }
+  .morph-hero-submit {
+    padding: 0 9px;
+    font-size: 11px;
+  }
+  .morph-btn-frame {
+    padding: 0 7px;
   }
 }

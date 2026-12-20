@@ -1,6 +1,16 @@
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import {
+  condenseTranscript,
+  extractRedditKeywords,
+  extractTikTokUrl,
+  extractYouTubeId,
+  formatTimestamp,
+  parseYouTubeInput,
+  rankSearchHits,
+  type SearchVideoHit,
+} from "../input-helpers";
+import {
   monidDiscover,
   monidInspect,
   monidRun,
@@ -8,95 +18,14 @@ import {
   type VideoMetaEvent,
 } from "../monid";
 
-export function extractYouTubeId(input: string): string | null {
-  const trimmed = input.trim();
-  if (/^[A-Za-z0-9_-]{11}$/.test(trimmed)) return trimmed;
-  // Also scan inside text for a YouTube URL
-  const urlMatch = trimmed.match(/https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/[^\s]+|youtu\.be\/[^\s]+)/i);
-  const candidate = urlMatch ? urlMatch[0] : trimmed;
-  try {
-    const url = new URL(candidate);
-    const host = url.hostname.replace(/^www\./, "");
-    if (host === "youtu.be") {
-      const id = url.pathname.slice(1).split("/")[0];
-      return id && id.length >= 11 ? id.slice(0, 11) : null;
-    }
-    if (host === "youtube.com" || host === "m.youtube.com") {
-      const v = url.searchParams.get("v");
-      if (v) return v.slice(0, 11);
-      const match = url.pathname.match(/^\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{11})/);
-      if (match) return match[1];
-    }
-  } catch {
-    // not a URL
-  }
-  return null;
-}
-
-export function extractTikTokUrl(input: string): string | null {
-  const trimmed = input.trim();
-  const match = trimmed.match(/https?:\/\/(?:www\.|vm\.|m\.)?tiktok\.com\/[^\s]+/i);
-  if (match) return match[0];
-  if (/^\d{15,25}$/.test(trimmed)) return trimmed;
-  return null;
-}
-
-function formatTimestamp(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
-  const hrs = Math.floor(s / 3600);
-  const mins = Math.floor((s % 3600) / 60);
-  const secs = s % 60;
-  if (hrs > 0) {
-    return `${hrs}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-  }
-  return `${mins}:${String(secs).padStart(2, "0")}`;
-}
-
-function condenseTranscript(output: unknown, maxChars = 10_500): string {
-  if (!output || typeof output !== "object") return "";
-  const obj = output as {
-    text?: string;
-    segments?: Array<{ startMs?: number; start?: number; text?: string }>;
-  };
-
-  if (Array.isArray(obj.segments) && obj.segments.length > 0) {
-    const chunks: string[] = [];
-    let bucketStart = -1;
-    let bucketTexts: string[] = [];
-
-    for (const seg of obj.segments) {
-      const startSec =
-        typeof seg.startMs === "number"
-          ? seg.startMs / 1000
-          : typeof seg.start === "number"
-            ? seg.start
-            : 0;
-      const clean = (seg.text ?? "").replace(/\s+/g, " ").trim();
-      if (!clean) continue;
-
-      if (bucketStart < 0) bucketStart = startSec;
-      if (startSec - bucketStart >= 18 && bucketTexts.length > 0) {
-        chunks.push(`[${formatTimestamp(bucketStart)} | ${Math.floor(bucketStart)}s] ${bucketTexts.join(" ")}`);
-        bucketStart = startSec;
-        bucketTexts = [clean];
-      } else {
-        bucketTexts.push(clean);
-      }
-    }
-    if (bucketTexts.length > 0 && bucketStart >= 0) {
-      chunks.push(`[${formatTimestamp(bucketStart)} | ${Math.floor(bucketStart)}s] ${bucketTexts.join(" ")}`);
-    }
-
-    const joined = chunks.join("\n");
-    if (joined.length <= maxChars) return joined;
-    const head = joined.slice(0, Math.floor(maxChars * 0.65));
-    const tail = joined.slice(-Math.floor(maxChars * 0.3));
-    return `${head}\n...[middle trimmed for length]...\n${tail}`;
-  }
-
-  if (typeof obj.text === "string") return obj.text.slice(0, maxChars);
-  return "";
-}
+export {
+  condenseTranscript,
+  extractRedditKeywords,
+  extractTikTokUrl,
+  extractYouTubeId,
+  parseYouTubeInput,
+  rankSearchHits,
+};
 
 function summarizeComments(output: unknown): Array<{
   author: string;
@@ -132,16 +61,26 @@ function summarizeComments(output: unknown): Array<{
 
 export interface IngestedVideoBundle {
   video: VideoMetaEvent;
+  metadataResolved: boolean;
   durationFormatted: string | null;
   description: string;
   transcript: string;
+  transcriptSegmentCount: number;
   topComments: Array<{ author: string; likes: number; replies: number; text: string }>;
+}
+
+function countTranscriptSegments(output: unknown): number {
+  if (!output || typeof output !== "object") return 0;
+  const obj = output as { segments?: unknown[]; text?: string };
+  if (Array.isArray(obj.segments)) return obj.segments.length;
+  if (typeof obj.text === "string" && obj.text.trim().length > 0) return 1;
+  return 0;
 }
 
 /** Deterministic direct Monid ingestion (video + transcript + comments in parallel). */
 export async function ingestVideoViaMonid(
   videoInput: string,
-  opts?: { signal?: AbortSignal; hooks?: MorphRequestHooks },
+  opts?: { signal?: AbortSignal; hooks?: MorphRequestHooks; skipCache?: boolean },
 ): Promise<IngestedVideoBundle> {
   const ttUrl = extractTikTokUrl(videoInput);
   const ytId = !ttUrl ? extractYouTubeId(videoInput) : null;
@@ -160,6 +99,7 @@ export async function ingestVideoViaMonid(
         body: { video: ttUrl },
         signal: opts?.signal,
         hooks: opts?.hooks,
+        skipCache: opts?.skipCache,
       }),
       monidRun({
         provider: "sft",
@@ -168,6 +108,7 @@ export async function ingestVideoViaMonid(
         body: { video: ttUrl },
         signal: opts?.signal,
         hooks: opts?.hooks,
+        skipCache: opts?.skipCache,
       }),
       monidRun({
         provider: "sft",
@@ -176,6 +117,7 @@ export async function ingestVideoViaMonid(
         body: { video: ttUrl, limit: 15 },
         signal: opts?.signal,
         hooks: opts?.hooks,
+        skipCache: opts?.skipCache,
       }),
     ]);
 
@@ -184,12 +126,14 @@ export async function ingestVideoViaMonid(
         ? (metaRes.value.output as Record<string, unknown>)
         : {};
     const authorObj = meta.author as { displayName?: string; handle?: string } | undefined;
-    const title =
-      (typeof meta.title === "string" && meta.title) ||
-      (typeof meta.text === "string" && meta.text.slice(0, 110)) ||
-      "TikTok Video";
+    const rawTitle =
+      (typeof meta.title === "string" && meta.title.trim()) ||
+      (typeof meta.text === "string" && meta.text.trim().slice(0, 110)) ||
+      "";
+    const title = rawTitle || "TikTok Video";
     const channel = authorObj?.displayName || authorObj?.handle || "Creator";
     const durationSeconds = typeof meta.durationSeconds === "number" ? meta.durationSeconds : undefined;
+    const metadataResolved = Boolean(rawTitle || authorObj?.displayName || authorObj?.handle);
 
     const video: VideoMetaEvent = {
       platform: "tiktok",
@@ -204,14 +148,19 @@ export async function ingestVideoViaMonid(
     };
     opts?.hooks?.onVideo?.(video);
 
+    const transcriptOutput = transcriptRes.status === "fulfilled" ? transcriptRes.value.output : null;
+    const transcript = transcriptOutput ? condenseTranscript(transcriptOutput) : "";
+    const topComments =
+      commentsRes.status === "fulfilled" ? summarizeComments(commentsRes.value.output) : [];
+
     return {
       video,
+      metadataResolved,
       durationFormatted: durationSeconds ? formatTimestamp(durationSeconds) : null,
       description: typeof meta.text === "string" ? meta.text.slice(0, 1500) : "",
-      transcript:
-        transcriptRes.status === "fulfilled" ? condenseTranscript(transcriptRes.value.output) : "",
-      topComments:
-        commentsRes.status === "fulfilled" ? summarizeComments(commentsRes.value.output) : [],
+      transcript,
+      transcriptSegmentCount: countTranscriptSegments(transcriptOutput),
+      topComments,
     };
   }
 
@@ -227,6 +176,7 @@ export async function ingestVideoViaMonid(
       body: { video: canonicalUrl },
       signal: opts?.signal,
       hooks: opts?.hooks,
+      skipCache: opts?.skipCache,
     }),
     monidRun({
       provider: "sft",
@@ -235,6 +185,7 @@ export async function ingestVideoViaMonid(
       body: { video: canonicalUrl },
       signal: opts?.signal,
       hooks: opts?.hooks,
+      skipCache: opts?.skipCache,
     }),
     monidRun({
       provider: "sft",
@@ -243,6 +194,7 @@ export async function ingestVideoViaMonid(
       body: { video: canonicalUrl, limit: 18 },
       signal: opts?.signal,
       hooks: opts?.hooks,
+      skipCache: opts?.skipCache,
     }),
   ]);
 
@@ -252,9 +204,11 @@ export async function ingestVideoViaMonid(
       : {};
   const channelObj = meta.channel as { name?: string } | undefined;
   const authorObj = meta.author as { displayName?: string; handle?: string } | undefined;
-  const title = (typeof meta.title === "string" && meta.title) || `YouTube Video (${ytId})`;
+  const rawTitle = typeof meta.title === "string" ? meta.title.trim() : "";
+  const title = rawTitle || `YouTube Video (${ytId})`;
   const channel = channelObj?.name || authorObj?.displayName || authorObj?.handle || "YouTube Creator";
   const durationSeconds = typeof meta.durationSeconds === "number" ? meta.durationSeconds : undefined;
+  const metadataResolved = Boolean(rawTitle);
 
   const video: VideoMetaEvent = {
     platform: "youtube",
@@ -272,25 +226,23 @@ export async function ingestVideoViaMonid(
   };
   opts?.hooks?.onVideo?.(video);
 
+  const transcriptOutput = transcriptRes.status === "fulfilled" ? transcriptRes.value.output : null;
+  const transcript = transcriptOutput ? condenseTranscript(transcriptOutput) : "";
+  const topComments =
+    commentsRes.status === "fulfilled" ? summarizeComments(commentsRes.value.output) : [];
+
   return {
     video,
+    metadataResolved,
     durationFormatted: durationSeconds ? formatTimestamp(durationSeconds) : null,
     description: typeof meta.text === "string" ? meta.text.slice(0, 1800) : "",
-    transcript:
-      transcriptRes.status === "fulfilled" ? condenseTranscript(transcriptRes.value.output) : "",
-    topComments:
-      commentsRes.status === "fulfilled" ? summarizeComments(commentsRes.value.output) : [],
+    transcript,
+    transcriptSegmentCount: countTranscriptSegments(transcriptOutput),
+    topComments,
   };
 }
 
-export interface YouTubeSearchHit {
-  id: string;
-  url: string;
-  title: string;
-  channel: string;
-  views: number;
-  durationSeconds: number;
-}
+export type YouTubeSearchHit = SearchVideoHit;
 
 /** Deterministic YouTube search via Monid free tier. */
 export async function searchVideosViaMonid(
@@ -302,7 +254,7 @@ export async function searchVideosViaMonid(
     provider: "sft",
     endpoint: "/free/youtube/search",
     purpose: `YouTube search: ${query}`,
-    body: { query: query.slice(0, 160), limit: opts?.limit ?? 5 },
+    body: { query: query.slice(0, 160), limit: opts?.limit ?? 6 },
     signal: opts?.signal,
     hooks: opts?.hooks,
   });
@@ -312,14 +264,23 @@ export async function searchVideosViaMonid(
     : [];
 
   return rawVideos
-    .map((v) => ({
-      id: String(v.id ?? ""),
-      url: String(v.url ?? (v.id ? `https://www.youtube.com/watch?v=${String(v.id)}` : "")),
-      title: String(v.title ?? ""),
-      channel: String((v.channel as { name?: string })?.name ?? ""),
-      views: typeof v.views === "number" ? v.views : 0,
-      durationSeconds: typeof v.durationSeconds === "number" ? v.durationSeconds : 0,
-    }))
+    .map((v) => {
+      const id = String(v.id ?? "");
+      return {
+        id,
+        url: String(v.url ?? (id ? `https://www.youtube.com/watch?v=${id}` : "")),
+        title: String(v.title ?? ""),
+        channel: String((v.channel as { name?: string })?.name ?? ""),
+        views: typeof v.views === "number" ? v.views : 0,
+        durationSeconds: typeof v.durationSeconds === "number" ? v.durationSeconds : 0,
+        thumbnailUrl:
+          typeof v.thumbnailUrl === "string"
+            ? v.thumbnailUrl
+            : id
+              ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
+              : undefined,
+      };
+    })
     .filter((v) => v.id.length >= 11 && v.url.length > 0);
 }
 

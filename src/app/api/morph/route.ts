@@ -1,10 +1,20 @@
 import { morphGraph } from "@/agent";
+import {
+  extractRedditKeywords,
+  extractTikTokUrl,
+  parseYouTubeInput,
+  rankSearchHits,
+  type SearchVideoHit,
+} from "@/lib/input-helpers";
 import { resolveRequestedModel } from "@/lib/models";
-import type { MonidReceipt, MorphRequestHooks, VideoMetaEvent } from "@/lib/monid";
+import type {
+  MonidReceipt,
+  MorphRequestHooks,
+  SourceEvidenceMeta,
+  VideoMetaEvent,
+} from "@/lib/monid";
 import {
   crosscheckRedditViaMonid,
-  extractTikTokUrl,
-  extractYouTubeId,
   ingestVideoViaMonid,
   searchVideosViaMonid,
   type IngestedVideoBundle,
@@ -18,8 +28,12 @@ interface MorphRequestBody {
   input?: string;
   model?: unknown;
   modeHint?: string;
+  videoUrl?: string;
+  skipCache?: boolean;
   currentVideo?: VideoMetaEvent | null;
   previousCode?: string;
+  activeVariant?: string;
+  sourceContext?: string;
 }
 
 function extractChunkText(content: unknown): string {
@@ -28,7 +42,12 @@ function extractChunkText(content: unknown): string {
     let out = "";
     for (const part of content) {
       if (typeof part === "string") out += part;
-      else if (part && typeof part === "object" && "type" in part && (part as { type?: string }).type === "text") {
+      else if (
+        part &&
+        typeof part === "object" &&
+        "type" in part &&
+        (part as { type?: string }).type === "text"
+      ) {
         const text = (part as { text?: unknown }).text;
         if (typeof text === "string") out += text;
       }
@@ -38,23 +57,23 @@ function extractChunkText(content: unknown): string {
   return "";
 }
 
-function stripFences(raw: string): string {
-  return raw.replace(/^```(?:openui|openui-lang|text)?\s*\n?/i, "").replace(/\n?```\s*$/, "");
-}
-
-function extractRedditKeywords(input: string, title?: string): string {
-  const stop = new Set([
-    "how", "to", "make", "the", "a", "an", "at", "in", "on", "for", "with", "of", "and", "or",
-    "vs", "review", "cross", "check", "reddit", "long", "term", "owner", "complaints", "tutorial",
-    "explained", "authentic", "home", "recipe", "video", "youtube", "tiktok", "best", "guide",
-  ]);
-  const words = `${input} ${title ?? ""}`
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, " ")
-    .split(/\s+/)
-    .filter((w) => w.length >= 3 && !stop.has(w));
-  const unique = Array.from(new Set(words));
-  return unique.slice(0, 3).join(" ");
+function buildCompactSourceContext(
+  bundle: IngestedVideoBundle,
+  redditData: Awaited<ReturnType<typeof crosscheckRedditViaMonid>> | null,
+): string {
+  const parts = [
+    `Video: "${bundle.video.title}" by ${bundle.video.channel} (${bundle.video.url}, duration: ${bundle.durationFormatted ?? "Unknown"})`,
+    bundle.transcript
+      ? `Transcript excerpts:\n${bundle.transcript.slice(0, 3400)}`
+      : "Transcript: unavailable (do not invent timestamps or quotes).",
+    bundle.topComments.length > 0
+      ? `Top real viewer comments:\n${JSON.stringify(bundle.topComments.slice(0, 8)).slice(0, 1400)}`
+      : "Viewer comments: unavailable (do not invent CommentErrata).",
+    redditData && redditData.posts.length > 0
+      ? `Reddit threads:\n${JSON.stringify(redditData.posts.slice(0, 4)).slice(0, 900)}`
+      : "",
+  ];
+  return parts.filter(Boolean).join("\n\n").slice(0, 6000);
 }
 
 export async function POST(request: Request) {
@@ -99,65 +118,123 @@ export async function POST(request: Request) {
           send("receipt", receipt);
         },
         onVideo: (video: VideoMetaEvent) => send("video", video),
+        onAlternatives: (hits: SearchVideoHit[]) => send("alternatives", { hits }),
+        onSourceMeta: (meta: SourceEvidenceMeta) => send("source_meta", meta),
       };
 
       try {
-        const isFollowUp = Boolean(body.currentVideo && body.previousCode);
+        const isFollowUp = Boolean(body.currentVideo && body.previousCode && !body.videoUrl);
         let userPrompt = rawInput;
 
         if (!isFollowUp) {
-          // Deterministic Monid ingestion BEFORE OpenUI generation:
-          // guarantees live video embed, real transcript timestamps, real viewer comments, and live Monid receipts!
-          let targetVideo = extractTikTokUrl(rawInput) ?? extractYouTubeId(rawInput);
+          const explicitTarget = typeof body.videoUrl === "string" && body.videoUrl.trim()
+            ? body.videoUrl.trim()
+            : null;
+          const ttUrl = explicitTarget
+            ? extractTikTokUrl(explicitTarget)
+            : extractTikTokUrl(rawInput);
+          const ytMatch = !ttUrl
+            ? parseYouTubeInput(explicitTarget ?? rawInput)
+            : null;
 
-          if (!targetVideo) {
-            const cleanQuery = rawInput.split(/[—–|]/)[0]?.trim() || rawInput;
+          let targetVideo: string | null = ttUrl ?? ytMatch?.id ?? null;
+          let bundle: IngestedVideoBundle | null = null;
+          let redditData: Awaited<ReturnType<typeof crosscheckRedditViaMonid>> | null = null;
+
+          const runTopicSearch = async (queryText: string): Promise<string | null> => {
+            const cleanQuery = queryText.split(/[—–|]/)[0]?.trim() || queryText;
             try {
               const hits = await searchVideosViaMonid(cleanQuery, {
-                limit: 5,
+                limit: 6,
                 signal: request.signal,
                 hooks,
               });
               if (hits.length > 0) {
-                // Prefer high-views tutorial/explainer under 35 minutes so transcript is dense and crisp
-                const preferred =
-                  hits
-                    .filter((h) => h.durationSeconds === 0 || (h.durationSeconds >= 90 && h.durationSeconds <= 2100))
-                    .sort((a, b) => b.views - a.views)[0] ?? hits[0];
-                targetVideo = preferred.url;
+                const ranked = rankSearchHits(hits, cleanQuery);
+                hooks.onAlternatives?.(ranked.slice(0, 5));
+                return ranked[0].url;
               }
             } catch (searchErr) {
               send("status", {
                 message: `YouTube search warning (${searchErr instanceof Error ? searchErr.message : "retry"}) — continuing...`,
               });
             }
+            return null;
+          };
+
+          if (!targetVideo) {
+            targetVideo = await runTopicSearch(rawInput);
           }
 
-          let bundle: IngestedVideoBundle | null = null;
-          let redditData: Awaited<ReturnType<typeof crosscheckRedditViaMonid>> | null = null;
+          const wantsReddit = /\b(reddit|review|vs\.?|versus|compare|verdict|claim|fact|worth|buy)\b/i.test(
+            rawInput,
+          );
 
           if (targetVideo) {
-            const wantsReddit = /\b(reddit|review|vs|compare|verdict|claim|fact|worth|buy)\b/i.test(rawInput);
             const ingestPromise = ingestVideoViaMonid(targetVideo, {
               signal: request.signal,
               hooks,
+              skipCache: Boolean(body.skipCache),
             });
-            const redditPromise = wantsReddit
-              ? crosscheckRedditViaMonid(extractRedditKeywords(rawInput), {
-                  postedWithin: "all-time",
-                  fetchTopThreadComments: false,
-                  signal: request.signal,
-                  hooks,
-                }).catch(() => null)
-              : Promise.resolve(null);
+            const redditQuery = extractRedditKeywords(rawInput);
+            const redditPromise =
+              wantsReddit && redditQuery
+                ? crosscheckRedditViaMonid(redditQuery, {
+                    postedWithin: "all-time",
+                    fetchTopThreadComments: false,
+                    signal: request.signal,
+                    hooks,
+                  }).catch(() => null)
+                : Promise.resolve(null);
 
             const [ingested, reddit] = await Promise.all([ingestPromise, redditPromise]);
             bundle = ingested;
             redditData = reddit;
+
+            // If a bare 11-char ID failed metadata resolution, treat it as a topic search instead.
+            if (ytMatch?.fromBareId && !explicitTarget && !bundle.metadataResolved && !bundle.transcript) {
+              send("status", { message: `Verifying "${rawInput}" as a topic search...` });
+              const fallbackUrl = await runTopicSearch(rawInput);
+              if (fallbackUrl) {
+                bundle = await ingestVideoViaMonid(fallbackUrl, {
+                  signal: request.signal,
+                  hooks,
+                  skipCache: Boolean(body.skipCache),
+                });
+              }
+            }
           }
 
           if (bundle) {
-            send("status", { message: "Synthesizing live interactive OpenUI workspace..." });
+            const hasTranscript = bundle.transcript.trim().length > 0;
+            const hasComments = bundle.topComments.length > 0;
+            const hasReddit = Boolean(redditData && redditData.posts.length > 0);
+            const sourceContext = buildCompactSourceContext(bundle, redditData);
+
+            hooks.onSourceMeta?.({
+              hasTranscript,
+              transcriptSegmentCount: bundle.transcriptSegmentCount,
+              hasComments,
+              commentCount: bundle.topComments.length,
+              hasReddit,
+              redditCount: redditData?.posts.length ?? 0,
+              sourceContext,
+            });
+
+            send("status", { message: "Building interactive OpenUI workspace..." });
+
+            const groundingDirectives = [
+              hasTranscript
+                ? "Transcript captions ARE available across the full video timeline. Cite exact integer seconds in TimestampJump and StepFlow steps."
+                : "NO TRANSCRIPT CAPTIONS WERE RETURNED. Do NOT render TimestampJump components or invent timestamps/verbatim transcript quotes. Label any synthesized guidance clearly as AI estimate.",
+              hasComments
+                ? "Real viewer comments ARE available. Render 2-3 CommentErrata cards ONLY for genuine fixes, warnings, tips, or factual corrections from real handles in topComments. Never tag purely positive praise as 'correction' (ERRATA)."
+                : "NO VIEWER COMMENTS WERE RETURNED (disabled or empty). Do NOT render CommentErrata cards or invent viewer handles or quotes.",
+              hasReddit
+                ? "Live Reddit cross-check threads ARE available. Render MonidSourceCard using ONLY exact URLs from the Reddit JSON below, and explain the evidence behind every CompareMeter score."
+                : "",
+            ].filter(Boolean);
+
             const parts = [
               `User request: ${rawInput}`,
               body.modeHint ? `Preferred workspace style hint: ${body.modeHint}` : "",
@@ -167,25 +244,44 @@ export async function POST(request: Request) {
               `- Channel: ${bundle.video.channel}`,
               `- Duration: ${bundle.durationFormatted ?? "Unknown"}`,
               `- URL: ${bundle.video.url}`,
+              `\n### Grounding Rules for This Run\n${groundingDirectives.map((d) => `- ${d}`).join("\n")}`,
               bundle.description ? `\n### Video Description\n${bundle.description}` : "",
-              `\n### Timestamped Transcript (use these exact integer seconds in TimestampJump)\n${bundle.transcript || "(No captions returned; synthesize from title, description & comments.)"}`,
-              `\n### Top Real Viewer Comments (mine real fixes, warnings, tips & pushback for CommentErrata — NEVER invent fake comment authors)\n${JSON.stringify(bundle.topComments)}`,
-              redditData && redditData.posts.length > 0
-                ? `\n### Live Reddit Cross-Check via Monid (render MonidSourceCard using these real URLs)\n${JSON.stringify(redditData.posts)}`
+              hasTranscript
+                ? `\n### Timestamped Transcript (full-timeline coverage; use these exact integer seconds)\n${bundle.transcript}`
+                : "\n### Timestamped Transcript\n(Unavailable for this video.)",
+              hasComments
+                ? `\n### Top Real Viewer Comments\n${JSON.stringify(bundle.topComments)}`
+                : "\n### Top Real Viewer Comments\n(Unavailable for this video.)",
+              hasReddit && redditData
+                ? `\n### Live Reddit Cross-Check via Monid\n${JSON.stringify(redditData.posts)}`
                 : "",
               `\nNow output ONLY pure, valid OpenUI Lang starting with \`root = Col(...)\` that transforms this exact video into a richly interactive workspace.`,
             ];
             userPrompt = parts.filter(Boolean).join("\n");
           }
         } else {
-          send("status", { message: "Morphing workspace..." });
+          send("status", {
+            message:
+              body.activeVariant && body.activeVariant !== "primary"
+                ? `Updating ${body.activeVariant} view...`
+                : "Refining workspace...",
+          });
+
           userPrompt = [
             `Active video already loaded: "${body.currentVideo!.title}" by ${body.currentVideo!.channel} (${body.currentVideo!.url}).`,
-            `User wants to transform or refine the current interactive workspace: "${rawInput}"`,
-            `Previous OpenUI Lang workspace (preserve real video facts, timestamps, and viewer comments while applying the user's transformation):`,
-            body.previousCode!.slice(0, 6500),
+            body.activeVariant
+              ? `Target view being edited: "${body.activeVariant}". Preserve the purpose and structure of this view while applying the user's request.`
+              : "",
+            `User wants to transform or refine this view: "${rawInput}"`,
+            body.sourceContext
+              ? `Grounded video source context (keep facts, timestamps, and viewer comments faithful to this data):\n${body.sourceContext.slice(0, 5000)}`
+              : "",
+            `Current OpenUI Lang for this view (apply the requested change cleanly while preserving existing stable IDs, valid timestamps, and real viewer comments):`,
+            body.previousCode!.slice(0, 7500),
             `If the user asked for Reddit verification or extra Monid data, call the relevant Monid tool first, then output ONLY pure OpenUI Lang starting with \`root = Col(...)\`.`,
-          ].join("\n\n");
+          ]
+            .filter(Boolean)
+            .join("\n\n");
         }
 
         const eventStream = await morphGraph.stream(
@@ -200,7 +296,7 @@ export async function POST(request: Request) {
           },
         );
 
-        let accumulated = "";
+        let totalChars = 0;
         let streamingStarted = false;
 
         for await (const tuple of eventStream) {
@@ -222,16 +318,16 @@ export async function POST(request: Request) {
 
           if (!streamingStarted) {
             streamingStarted = true;
-            send("status", { message: "Streaming live OpenUI workspace..." });
+            send("status", { message: "Streaming live workspace..." });
           }
 
-          accumulated += delta;
-          send("chunk", { text: stripFences(accumulated) });
+          totalChars += delta.length;
+          send("delta", { delta });
         }
 
-        if (!accumulated.trim()) {
+        if (totalChars === 0) {
           send("error", {
-            message: "The model completed without generating an OpenUI workspace. Please try again.",
+            message: "The model completed without generating a workspace. Please try again.",
           });
         } else {
           send("done", {

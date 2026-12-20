@@ -1,3 +1,5 @@
+import type { SearchVideoHit } from "./input-helpers";
+
 const MONID_API_BASE = process.env.MONID_API_BASE_URL ?? "https://api.monid.ai";
 const CACHE_TTL_MS = 30 * 60 * 1000;
 const MAX_DYNAMIC_COST_USD = 0.02;
@@ -28,10 +30,23 @@ export interface VideoMetaEvent {
   thumbnailUrl?: string;
 }
 
+export interface SourceEvidenceMeta {
+  hasTranscript: boolean;
+  transcriptSegmentCount: number;
+  hasComments: boolean;
+  commentCount: number;
+  hasReddit: boolean;
+  redditCount: number;
+  /** Compact grounded digest retained for follow-up refinements & variant switches. */
+  sourceContext?: string;
+}
+
 export interface MorphRequestHooks {
   onReceipt?: (receipt: MonidReceipt) => void;
   onStatus?: (message: string) => void;
   onVideo?: (video: VideoMetaEvent) => void;
+  onAlternatives?: (hits: SearchVideoHit[]) => void;
+  onSourceMeta?: (meta: SourceEvidenceMeta) => void;
 }
 
 interface CacheEntry {

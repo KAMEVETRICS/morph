@@ -210,28 +210,28 @@
       "description": "Sandboxed HTML page with inline JS, for games and canvas. No network except script CDNs. Fits its content unless height is set."
     },
     "WorkspaceBanner": {
-      "signature": "WorkspaceBanner(mode: string, title: string, subtitle: string, channel?: string, duration?: string)",
+      "signature": "WorkspaceBanner(mode: string, title: string, subtitle: string, channel?: string, duration?: string, sourceSummary?: string)",
       "description": "Editorial architectural top banner announcing the morphed workspace mode (e.g. 'KITCHEN MODE', 'INTERACTIVE LAB', 'CLAIM CHECKER', 'WORKOUT COACH', 'BUYER VERDICT'). Place once at the very top of root Col."
     },
     "StepFlow": {
-      "signature": "StepFlow(title: string, steps: {title: string, detail: string, seconds?: number, durationSec?: number}[])",
-      "description": "Interactive guided step-by-step execution player with live progress bar, clickable step rail, optional inline countdown timer (durationSec), and optional video timestamp seek button (seconds). Ideal for recipes, coding setups, tutorials, and workouts."
+      "signature": "StepFlow(title: string, steps: {id?: string, title: string, detail: string, seconds?: number, durationSec?: number}[], id?: string)",
+      "description": "Interactive guided step-by-step execution player with persisted progress, clickable step rail, optional inline countdown timer (durationSec), and optional video timestamp seek button (seconds). Give stable id strings so progress survives edits."
     },
     "TimestampJump": {
       "signature": "TimestampJump(seconds: number, label: string, note?: string)",
-      "description": "Clickable video timestamp jump button that seeks the pinned video player straight to the exact second. Use for key steps, chapters, demonstrations, or claims from the transcript."
+      "description": "Clickable video timestamp jump button that seeks the pinned video player straight to the exact second. Only render when transcript captions exist. Never repeat the formatted timestamp inside label."
     },
     "CompareMeter": {
-      "signature": "CompareMeter(label: string, leftLabel: string, leftScore: number, rightLabel: string, rightScore: number, note?: string)",
-      "description": "Interactive dual-pole comparison gauge (0–100 scores) with clickable side focus. Great for comparing Hype vs. Owner Reality, Product A vs. Product B, or video claim vs. Reddit consensus."
+      "signature": "CompareMeter(label: string, leftLabel: string, leftScore: number, rightLabel: string, rightScore: number, note?: string, id?: string, basis?: string, evidence?: \"video\" | \"comments\" | \"reddit\" | \"estimate\")",
+      "description": "Interactive side-by-side comparison gauge (0–100 scores) with clickable side focus and explicit evidence explanation. Always explain how the scores were derived via basis and evidence."
     },
     "FlipQuizCard": {
-      "signature": "FlipQuizCard(question: string, options: string[], correctIndex: number, explanation: string)",
-      "description": "Instant zero-latency interactive multiple-choice quiz card with immediate correctness feedback and explanation reveal. Use in tutorials, labs, explainers, and study studios."
+      "signature": "FlipQuizCard(question: string, options: string[], correctIndex: number, explanation: string, id?: string)",
+      "description": "Instant interactive multiple-choice quiz card with persisted selection, immediate correctness feedback, and explanation reveal. Provide a stable id so answers persist across view switches and reloads."
     },
     "CommentErrata": {
-      "signature": "CommentErrata(category: \"fix\" | \"warning\" | \"tip\" | \"correction\", headline: string, quote: string, author: string, likes?: number)",
-      "description": "Viewer-mined correction, warning, bug fix, or pro-tip extracted from real YouTube/TikTok comments via Monid. Always cite real handles from topComments — never invent authors."
+      "signature": "CommentErrata(category: \"fix\" | \"warning\" | \"tip\" | \"correction\" | \"note\", headline: string, quote?: string, author: string, likes?: number)",
+      "description": "Viewer-mined correction, warning, bug fix, tip, or informative note extracted from real YouTube/TikTok comments via Monid. Only use 'correction' or 'fix' when the viewer genuinely corrects a claim or step; never tag pure praise as 'correction'. Omit completely when comments are missing."
     },
     "MonidSourceCard": {
       "signature": "MonidSourceCard(source: \"reddit\" | \"youtube\" | \"tiktok\" | \"web\", title: string, takeaway: string, url?: string)",
@@ -2522,6 +2522,9 @@
           },
           "duration": {
             "type": "string"
+          },
+          "sourceSummary": {
+            "type": "string"
           }
         },
         "required": [
@@ -2543,6 +2546,9 @@
             "items": {
               "type": "object",
               "properties": {
+                "id": {
+                  "type": "string"
+                },
                 "title": {
                   "type": "string"
                 },
@@ -2562,6 +2568,9 @@
               ],
               "additionalProperties": false
             }
+          },
+          "id": {
+            "type": "string"
           }
         },
         "required": [
@@ -2569,7 +2578,7 @@
           "steps"
         ],
         "additionalProperties": false,
-        "description": "Interactive guided step-by-step execution player with live progress bar, clickable step rail, optional inline countdown timer (durationSec), and optional video timestamp seek button (seconds). Ideal for recipes, coding setups, tutorials, and workouts."
+        "description": "Interactive guided step-by-step execution player with persisted progress, clickable step rail, optional inline countdown timer (durationSec), and optional video timestamp seek button (seconds). Give stable id strings so progress survives edits."
       },
       "TimestampJump": {
         "type": "object",
@@ -2589,7 +2598,7 @@
           "label"
         ],
         "additionalProperties": false,
-        "description": "Clickable video timestamp jump button that seeks the pinned video player straight to the exact second. Use for key steps, chapters, demonstrations, or claims from the transcript."
+        "description": "Clickable video timestamp jump button that seeks the pinned video player straight to the exact second. Only render when transcript captions exist. Never repeat the formatted timestamp inside label."
       },
       "CompareMeter": {
         "type": "object",
@@ -2611,6 +2620,21 @@
           },
           "note": {
             "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string",
+            "enum": [
+              "video",
+              "comments",
+              "reddit",
+              "estimate"
+            ]
           }
         },
         "required": [
@@ -2621,7 +2645,7 @@
           "rightScore"
         ],
         "additionalProperties": false,
-        "description": "Interactive dual-pole comparison gauge (0–100 scores) with clickable side focus. Great for comparing Hype vs. Owner Reality, Product A vs. Product B, or video claim vs. Reddit consensus."
+        "description": "Interactive side-by-side comparison gauge (0–100 scores) with clickable side focus and explicit evidence explanation. Always explain how the scores were derived via basis and evidence."
       },
       "FlipQuizCard": {
         "type": "object",
@@ -2642,6 +2666,9 @@
           },
           "explanation": {
             "type": "string"
+          },
+          "id": {
+            "type": "string"
           }
         },
         "required": [
@@ -2651,7 +2678,7 @@
           "explanation"
         ],
         "additionalProperties": false,
-        "description": "Instant zero-latency interactive multiple-choice quiz card with immediate correctness feedback and explanation reveal. Use in tutorials, labs, explainers, and study studios."
+        "description": "Instant interactive multiple-choice quiz card with persisted selection, immediate correctness feedback, and explanation reveal. Provide a stable id so answers persist across view switches and reloads."
       },
       "CommentErrata": {
         "type": "object",
@@ -2662,7 +2689,8 @@
               "fix",
               "warning",
               "tip",
-              "correction"
+              "correction",
+              "note"
             ]
           },
           "headline": {
@@ -2681,11 +2709,10 @@
         "required": [
           "category",
           "headline",
-          "quote",
           "author"
         ],
         "additionalProperties": false,
-        "description": "Viewer-mined correction, warning, bug fix, or pro-tip extracted from real YouTube/TikTok comments via Monid. Always cite real handles from topComments — never invent authors."
+        "description": "Viewer-mined correction, warning, bug fix, tip, or informative note extracted from real YouTube/TikTok comments via Monid. Only use 'correction' or 'fix' when the viewer genuinely corrects a claim or step; never tag pure praise as 'correction'. Omit completely when comments are missing."
       },
       "MonidSourceCard": {
         "type": "object",
@@ -4344,12 +4371,13 @@
       "To change a page from an earlier answer, keep its $variable names and start them from that answer's \"context and form values\", so what the user typed, added or ticked carries over.",
       "Read a number input for a count or amount through @Default and @Clamp with a sensible minimum, e.g. @Clamp(@Default($people, 1), 1, 50), so 0, empty or negative cannot divide by zero or zero out the page.",
       "Answer a plain knowledge or safety question with Markdown text, adding a Quote only where it helps.",
-      "Always start root Col with WorkspaceBanner(mode, title, subtitle, channel, duration) announcing the tailored mode (KITCHEN MODE, INTERACTIVE LAB, BUYER VERDICT, CLAIM CHECKER, WORKOUT COACH, STUDY STUDIO).",
-      "Maximize direct interactivity — zero walls of text! Combine reactive $variables, Slider, SegmentedControl, StepFlow (with inline seconds & durationSec timers), FlipQuizCard, CompareMeter, Table, Chart, Code, Timer, Checkbox(lineThrough: true), and Flashcard.",
-      "Include a StepFlow component for any sequential procedure (recipes, setup guides, workouts, tutorials) so users can actively click Done & Next, trigger inline step timers, and jump straight to video moments.",
-      "Include 4–6 clickable TimestampJump components using exact integer seconds from the ingested transcript.",
-      "Include 2–3 CommentErrata cards mined from REAL topComments authors/quotes returned by Monid. Never invent fake comment authors.",
-      "When Reddit or external Monid tools were called, render CompareMeter and MonidSourceCard components citing only real URLs returned by the tools."
+      "Always start root Col with WorkspaceBanner(mode, title, subtitle, channel, duration, sourceSummary) announcing the tailored mode (KITCHEN MODE, INTERACTIVE LAB, BUYER VERDICT, CLAIM CHECKER, WORKOUT COACH, STUDY STUDIO) and what evidence grounded the page.",
+      "Maximize direct interactivity — zero walls of text! Combine reactive $variables, Slider, SegmentedControl, StepFlow (with stable id, inline seconds & durationSec timers), FlipQuizCard (with stable id), CompareMeter (with basis & evidence), Table, Chart, Code, Timer, Checkbox(lineThrough: true), and Flashcard.",
+      "Include a StepFlow component with stable slug ids for any sequential procedure (recipes, setup guides, workouts, tutorials) so users can actively click Done & Next, trigger inline step timers, and jump straight to video moments.",
+      "When captions exist, include 4–6 unique clickable TimestampJump components spanning the full video using exact integer seconds, without repeating the timestamp inside label. When captions are missing, omit TimestampJump.",
+      "When comments exist, include 2–3 CommentErrata cards mined from REAL topComments handles/quotes. Only use category 'correction' or 'fix' when the viewer genuinely corrects a claim or step — never tag pure praise as 'correction'. When comments are missing, omit CommentErrata.",
+      "For every CompareMeter, provide a concise basis explaining the score and set evidence to 'video', 'comments', 'reddit', or 'estimate'.",
+      "When Reddit or external Monid tools were called, render MonidSourceCard components citing only real URLs returned by the tools."
     ],
     "examples": [
       "Example 1: A guest stepper that rescales a shopping list, with a checklist and a button that clears it:\n\nroot = Col([title, card])\ncard = Card([stepper, list, clear])\n$guests = 4\n$got = []\ntitle = Title(\"Pasta night for \" + @Plural($guests, \"guest\"), \"lg\")\nstepper = Row([IconButton(\"minus\", @Set($guests, @Clamp($guests - 1, 1, 20)), \"Fewer\"), Text($guests + \"\", \"lg\", null, \"semibold\"), IconButton(\"plus\", @Set($guests, @Clamp($guests + 1, 1, 20)), \"More\")], 3)\nlines = @Each(base, \"i\", {name: i.name, qty: @Round(i.qty * $guests / 4) + i.unit})\nlist = Col(@Each(lines, \"l\", Pressable([Row([Icon(@Includes($got, l.name) ? \"check-circle\" : \"circle\", \"sm\"), Text(l.qty + \" \" + l.name, \"sm\", null, null, false, @Includes($got, l.name))], 2)], @Set($got, @Toggle($got, l.name)), @Includes($got, l.name), 2)), 1)\nclear = Button(\"Clear ticks\", @Set($got, []), \"outline\", null, \"sm\", \"rotate-ccw\", @Count($got) == 0)\nbase = [{name: \"spaghetti\", qty: 400, unit: \" g\"}, {name: \"tomatoes\", qty: 6, unit: \"\"}, {name: \"parmesan\", qty: 80, unit: \" g\"}]",
